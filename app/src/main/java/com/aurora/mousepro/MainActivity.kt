@@ -23,6 +23,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+
+private val android.content.Context.dataStore by preferencesDataStore(
+    name = "aurora_settings"
+)
+
+private object AuroraKeys {
+    val GAME_NAME = stringPreferencesKey("game_name")
+    val GAME_PACKAGE = stringPreferencesKey("game_package")
+    val COORDINATES = booleanPreferencesKey("coordinates")
+    val TOUCHES = booleanPreferencesKey("touches")
+    val HYBRID = booleanPreferencesKey("hybrid")
+    val INPUT_MODE = stringPreferencesKey("input_mode")
+}
 
 private val Background = Color(0xFF080D0B)
 private val Panel = Color(0xFF142019)
@@ -49,9 +69,30 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AuroraApp() {
-    var page by remember { mutableStateOf("home") }
-    var selectedApp by remember { mutableStateOf<InstalledApp?>(null) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val preferences by context.dataStore.data
+        .catch {
+            emit(emptyPreferences())
+        }
+        .collectAsState(initial = null)
+
+    var page by remember { mutableStateOf("home") }
+
+    val selectedApp = remember(
+        preferences?.get(AuroraKeys.GAME_NAME),
+        preferences?.get(AuroraKeys.GAME_PACKAGE)
+    ) {
+        val name = preferences?.get(AuroraKeys.GAME_NAME)
+        val packageName = preferences?.get(AuroraKeys.GAME_PACKAGE)
+
+        if (name != null && packageName != null) {
+            InstalledApp(name, packageName)
+        } else {
+            null
+        }
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -78,6 +119,7 @@ fun AuroraApp() {
                         fontSize = 25.sp,
                         fontWeight = FontWeight.Black
                     )
+
                     Text(
                         "MOUSEPRO",
                         color = Color.White,
@@ -119,14 +161,70 @@ fun AuroraApp() {
 
                     "add" -> AddGameScreen(
                         onBack = { page = "home" },
-                        onChoose = {
-                            selectedApp = it
+                        onChoose = { app ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[AuroraKeys.GAME_NAME] = app.name
+                                    it[AuroraKeys.GAME_PACKAGE] =
+                                        app.packageName
+                                }
+                            }
+
                             page = "home"
                         }
                     )
 
                     "account" -> AccountScreen()
-                    "settings" -> SettingsScreen()
+
+                    "settings" -> SettingsScreen(
+                        coordinates = preferences?.get(
+                            AuroraKeys.COORDINATES
+                        ) ?: false,
+
+                        touches = preferences?.get(
+                            AuroraKeys.TOUCHES
+                        ) ?: false,
+
+                        hybrid = preferences?.get(
+                            AuroraKeys.HYBRID
+                        ) ?: false,
+
+                        inputMode = preferences?.get(
+                            AuroraKeys.INPUT_MODE
+                        ) ?: "Kompatibilitas",
+
+                        onCoordinatesChange = { value ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[AuroraKeys.COORDINATES] = value
+                                }
+                            }
+                        },
+
+                        onTouchesChange = { value ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[AuroraKeys.TOUCHES] = value
+                                }
+                            }
+                        },
+
+                        onHybridChange = { value ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[AuroraKeys.HYBRID] = value
+                                }
+                            }
+                        },
+
+                        onInputModeChange = { value ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[AuroraKeys.INPUT_MODE] = value
+                                }
+                            }
+                        }
+                    )
                 }
             }
 
@@ -234,6 +332,7 @@ fun HomeScreen(
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold
                         )
+
                         Text(
                             selectedApp.packageName,
                             color = Muted,
@@ -288,6 +387,7 @@ fun HomeScreen(
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold
             )
+
             Text("Belum terdeteksi", color = Muted)
 
             Spacer(Modifier.height(14.dp))
@@ -297,6 +397,7 @@ fun HomeScreen(
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold
             )
+
             Text("Belum terdeteksi", color = Muted)
         }
     }
@@ -309,6 +410,7 @@ fun AddGameScreen(
 ) {
     val context = LocalContext.current
     val packageManager = context.packageManager
+
     var search by remember { mutableStateOf("") }
 
     val installedApps = remember {
@@ -390,6 +492,7 @@ fun AddGameScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold
                             )
+
                             Text(
                                 app.packageName,
                                 color = Muted,
@@ -422,12 +525,25 @@ fun AccountScreen() {
         Spacer(Modifier.height(15.dp))
 
         PanelCard {
-            Text("AURORA FREE", color = Green, fontWeight = FontWeight.Bold)
+            Text(
+                "AURORA FREE",
+                color = Green,
+                fontWeight = FontWeight.Bold
+            )
+
             Text("Status: Gratis", color = Color.White)
+
             Spacer(Modifier.height(12.dp))
+
             Text("Informasi Perangkat", color = Green)
+
             Text("Model: ${Build.MODEL}", color = Muted)
-            Text("Android: ${Build.VERSION.RELEASE}", color = Muted)
+
+            Text(
+                "Android: ${Build.VERSION.RELEASE}",
+                color = Muted
+            )
+
             Text(
                 "ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "-"}",
                 color = Muted
@@ -437,12 +553,16 @@ fun AccountScreen() {
 }
 
 @Composable
-fun SettingsScreen() {
-    var coordinates by remember { mutableStateOf(false) }
-    var touches by remember { mutableStateOf(false) }
-    var hybrid by remember { mutableStateOf(false) }
-    var inputMode by remember { mutableStateOf("Kompatibilitas") }
-
+fun SettingsScreen(
+    coordinates: Boolean,
+    touches: Boolean,
+    hybrid: Boolean,
+    inputMode: String,
+    onCoordinatesChange: (Boolean) -> Unit,
+    onTouchesChange: (Boolean) -> Unit,
+    onHybridChange: (Boolean) -> Unit,
+    onInputModeChange: (String) -> Unit
+) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Text(
@@ -453,44 +573,80 @@ fun SettingsScreen() {
             )
 
             PanelCard {
-                Text("Aktivasi", color = Green, fontWeight = FontWeight.Bold)
+                Text(
+                    "Aktivasi",
+                    color = Green,
+                    fontWeight = FontWeight.Bold
+                )
+
                 Text("Shizuku", color = Color.White)
                 Text("Wireless Debugging", color = Color.White)
-                Text("Status aktivasi belum terhubung.", color = Muted)
+
+                Text(
+                    "Status aktivasi belum terhubung.",
+                    color = Muted
+                )
             }
 
             PanelCard {
-                Text("Pengaturan Tambahan", color = Green)
-                SettingRow("Tampilkan Koordinat Sentuhan", coordinates) {
-                    coordinates = it
-                }
-                SettingRow("Tampilkan Sentuhan", touches) {
-                    touches = it
-                }
+                Text(
+                    "Pengaturan Tambahan",
+                    color = Green
+                )
+
+                SettingRow(
+                    "Tampilkan Koordinat Sentuhan",
+                    coordinates,
+                    onCoordinatesChange
+                )
+
+                SettingRow(
+                    "Tampilkan Sentuhan",
+                    touches,
+                    onTouchesChange
+                )
             }
 
             PanelCard {
-                Text("Pengaturan Input", color = Green)
+                Text(
+                    "Pengaturan Input",
+                    color = Green
+                )
 
-                listOf("Kompatibilitas", "Virtual").forEach { mode ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                listOf(
+                    "Kompatibilitas",
+                    "Virtual"
+                ).forEach { mode ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         RadioButton(
                             selected = inputMode == mode,
-                            onClick = { inputMode = mode }
+                            onClick = {
+                                onInputModeChange(mode)
+                            }
                         )
-                        Text(mode, color = Color.White)
+
+                        Text(
+                            mode,
+                            color = Color.White
+                        )
                     }
                 }
 
-                SettingRow("Input Hybrid", hybrid) {
-                    hybrid = it
-                }
+                SettingRow(
+                    "Input Hybrid",
+                    hybrid,
+                    onHybridChange
+                )
             }
 
             PanelCard {
                 Text("Bahasa", color = Color.White)
                 Text("Indonesia", color = Muted)
+
                 Spacer(Modifier.height(8.dp))
+
                 Text("Dukung Kami", color = Color.White)
             }
         }
