@@ -1,3 +1,4 @@
+
 name: Build AURORA MOUSEPRO
 
 on:
@@ -28,8 +29,15 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Check Android Manifest
+        run: |
+          echo "=== MANIFEST CONTENT ==="
+          cat -A app/src/main/AndroidManifest.xml
+          echo "=== XML VALIDATION ==="
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('XML VALID')"
+
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
