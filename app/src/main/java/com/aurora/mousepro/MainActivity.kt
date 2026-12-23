@@ -3,6 +3,8 @@ package com.aurora.mousepro
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -20,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 
 private val Background = Color(0xFF080D0B)
 private val Panel = Color(0xFF142019)
@@ -131,6 +134,46 @@ fun AuroraApp() {
 }
 
 @Composable
+fun AppIcon(
+    packageName: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+
+    val drawable: Drawable? = remember(packageName) {
+        runCatching {
+            context.packageManager.getApplicationIcon(packageName)
+        }.getOrNull()
+    }
+
+    Box(
+        modifier = modifier
+            .size(52.dp)
+            .background(
+                Color(0xFF263B30),
+                RoundedCornerShape(12.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (drawable != null) {
+            AndroidView(
+                factory = { imageContext ->
+                    ImageView(imageContext).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setImageDrawable(drawable)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(5.dp)
+            )
+        } else {
+            Text("🎮", fontSize = 25.sp)
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     selectedApp: InstalledApp?,
     onAdd: () -> Unit,
@@ -150,10 +193,29 @@ fun HomeScreen(
         PanelCard {
             Text("DAFTAR GAME", color = Green, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-            Text(
-                selectedApp?.name ?: "Belum ada game dipilih",
-                color = Color.White
-            )
+
+            if (selectedApp != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AppIcon(selectedApp.packageName)
+
+                    Column {
+                        Text(selectedApp.name, color = Color.White)
+                        Text(
+                            selectedApp.packageName,
+                            color = Muted,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "Belum ada game dipilih",
+                    color = Color.White
+                )
+            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -268,11 +330,24 @@ fun AddGameScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            app.name,
-                            color = Color.White,
+                        AppIcon(app.packageName)
+
+                        Spacer(Modifier.width(12.dp))
+
+                        Column(
                             modifier = Modifier.weight(1f)
-                        )
+                        ) {
+                            Text(
+                                app.name,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                app.packageName,
+                                color = Muted,
+                                fontSize = 10.sp
+                            )
+                        }
 
                         TextButton(onClick = { onChoose(app) }) {
                             Text("Tambah", color = Green)
