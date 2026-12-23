@@ -4,8 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.graphics.drawable.Drawable
+import android.util.Log
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +30,8 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+
+private const val TAG = "AuroraMapping"
 
 private val Context.dataStore by preferencesDataStore(
     name = "aurora_settings"
@@ -59,28 +62,29 @@ data class InputStatus(
 )
 
 private fun detectInputDevices(): InputStatus {
-    val devices = InputDevice.getDeviceIds()
-        .map { deviceId ->
-            InputDevice.getDevice(deviceId)
-        }
-        .filterNotNull()
-        .filter { device ->
-            !device.isVirtual
-        }
+    val devices = mutableListOf<InputDevice>()
+
+    for (deviceId in InputDevice.getDeviceIds()) {
+        val device = InputDevice.getDevice(deviceId) ?: continue
+        if (!device.isVirtual) devices.add(device)
+    }
 
     return InputStatus(
-        mouseConnected = devices.any { device ->
-            (device.sources and InputDevice.SOURCE_MOUSE) ==
+        mouseConnected = devices.any {
+            (it.sources and InputDevice.SOURCE_MOUSE) ==
                 InputDevice.SOURCE_MOUSE
         },
-        keyboardConnected = devices.any { device ->
-            (device.sources and InputDevice.SOURCE_KEYBOARD) ==
+        keyboardConnected = devices.any {
+            (it.sources and InputDevice.SOURCE_KEYBOARD) ==
                 InputDevice.SOURCE_KEYBOARD
         }
     )
 }
 
 class MainActivity : ComponentActivity() {
+
+    private val mappingEngine = MappingEngine()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -88,13 +92,67 @@ class MainActivity : ComponentActivity() {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         setContent {
-            AuroraApp()
+            AuroraApp(mappingEngine)
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                when (
+                    val result = mappingEngine.onKeyDown(
+                        event.keyCode,
+                        event.repeatCount
+                    )
+                ) {
+                    is MappingEvent.Press -> {
+                        Log.d(
+                            TAG,
+                            "KEY DOWN: ${result.mapping.label} - ${result.mapping.action}"
+                        )
+                        return true
+                    }
+
+                    MappingEvent.Ignored -> {
+                        if (event.repeatCount > 0) {
+                            return true
+                        }
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            KeyEvent.ACTION_UP -> {
+                when (
+                    val result = mappingEngine.onKeyUp(event.keyCode)
+                ) {
+                    is MappingEvent.Release -> {
+                        Log.d(
+                            TAG,
+                            "KEY UP: ${result.mapping.label} - ${result.mapping.action}"
+                        )
+                        return true
+                    }
+
+                    MappingEvent.Ignored -> Unit
+                }
+            }
+        }
+
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        mappingEngine.releaseAll().forEach {
+            Log.d(TAG, "KEY RELEASE: ${it.mapping.label}")
+        }
+        super.onPause()
     }
 }
 
 @Composable
-fun AuroraApp() {
+fun AuroraApp(mappingEngine: MappingEngine) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -115,6 +173,30 @@ fun AuroraApp() {
             InstalledApp(name, packageName)
         } else {
             null
+        }
+    }
+
+    LaunchedEffect(selectedApp) {
+        if (selectedApp == null) {
+            mappingEngine.clear()
+        } else {
+            val profile = GameProfile(
+                gameName = selectedApp.name,
+                packageName = selectedApp.packageName,
+                mappings = MappingEngine.createBasicMappings()
+            )
+
+            val saved = mappingEngine.saveProfile(profile)
+
+            if (saved) {
+                mappingEngine.loadProfile(selectedApp.packageName)
+                Log.d(
+                    TAG,
+                    "PROFILE ACTIVE: ${selectedApp.name}"
+                )
+            } else {
+                Log.e(TAG, "PROFILE COULD NOT BE LOADED")
+            }
         }
     }
 
@@ -270,7 +352,7 @@ fun AppIcon(
 ) {
     val context = LocalContext.current
 
-    val drawable: Drawable? = remember(packageName) {
+    val drawable = remember(packageName) {
         runCatching {
             context.packageManager.getApplicationIcon(packageName)
         }.getOrNull()
