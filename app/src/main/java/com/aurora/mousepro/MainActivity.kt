@@ -1,4 +1,3 @@
-
 package com.aurora.mousepro
 
 import android.content.Intent
@@ -27,7 +26,7 @@ private val Panel = Color(0xFF142019)
 private val Green = Color(0xFF42E98B)
 private val Muted = Color(0xFF9AA99F)
 
-private data class InstalledApp(
+data class InstalledApp(
     val name: String,
     val packageName: String
 )
@@ -45,7 +44,6 @@ class MainActivity : ComponentActivity() {
 fun AuroraApp() {
     var page by remember { mutableStateOf("home") }
     var selectedApp by remember { mutableStateOf<InstalledApp?>(null) }
-
     val context = LocalContext.current
 
     MaterialTheme(
@@ -76,7 +74,7 @@ fun AuroraApp() {
 
             Spacer(Modifier.height(22.dp))
 
-            Box(modifier = Modifier.weight(1f)) {
+            Box(Modifier.weight(1f)) {
                 when (page) {
                     "home" -> HomeScreen(
                         selectedApp = selectedApp,
@@ -104,17 +102,13 @@ fun AuroraApp() {
                     )
 
                     "account" -> AccountScreen()
-
                     "settings" -> SettingsScreen()
-
-                    "keymap" -> KeymapScreen {
-                        page = "home"
-                    }
+                    "keymap" -> KeymapScreen { page = "home" }
                 }
             }
 
             if (page != "add" && page != "keymap") {
-                Divider(color = Panel)
+                HorizontalDivider(color = Panel)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,14 +148,8 @@ fun HomeScreen(
         Spacer(Modifier.height(18.dp))
 
         PanelCard {
-            Text(
-                "DAFTAR GAME",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
-
+            Text("DAFTAR GAME", color = Green, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-
             Text(
                 selectedApp?.name ?: "Belum ada game dipilih",
                 color = Color.White
@@ -178,8 +166,6 @@ fun HomeScreen(
                 Text("Tambah Game", color = Background)
             }
 
-            Spacer(Modifier.height(8.dp))
-
             OutlinedButton(
                 onClick = onStart,
                 enabled = selectedApp != null
@@ -195,11 +181,7 @@ fun HomeScreen(
         Spacer(Modifier.height(12.dp))
 
         PanelCard {
-            Text(
-                "Status Perangkat",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
+            Text("Status Perangkat", color = Green)
             Text("Mouse: Belum terdeteksi", color = Muted)
             Text("Keyboard: Belum terdeteksi", color = Muted)
         }
@@ -213,7 +195,6 @@ fun AddGameScreen(
 ) {
     val context = LocalContext.current
     val packageManager = context.packageManager
-
     var search by remember { mutableStateOf("") }
 
     val installedApps = remember {
@@ -242,7 +223,7 @@ fun AddGameScreen(
         it.name.contains(search, ignoreCase = true)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         Text(
             "‹ Kembali",
             color = Green,
@@ -293,9 +274,7 @@ fun AddGameScreen(
                             modifier = Modifier.weight(1f)
                         )
 
-                        TextButton(
-                            onClick = { onChoose(app) }
-                        ) {
+                        TextButton(onClick = { onChoose(app) }) {
                             Text("Tambah", color = Green)
                         }
                     }
@@ -318,11 +297,7 @@ fun AccountScreen() {
         Spacer(Modifier.height(15.dp))
 
         PanelCard {
-            Text(
-                "AURORA FREE",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
+            Text("AURORA FREE", color = Green, fontWeight = FontWeight.Bold)
             Text("Status: Gratis", color = Color.White)
 
             Spacer(Modifier.height(16.dp))
@@ -330,7 +305,10 @@ fun AccountScreen() {
             Text("Informasi Perangkat", color = Green)
             Text("Model: ${Build.MODEL}", color = Muted)
             Text("Android: ${Build.VERSION.RELEASE}", color = Muted)
-            Text("ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "-"}", color = Muted)
+            Text(
+                "ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "-"}",
+                color = Muted
+            )
         }
     }
 }
@@ -342,7 +320,7 @@ fun SettingsScreen() {
     var hybrid by remember { mutableStateOf(false) }
     var inputMode by remember { mutableStateOf("Kompatibilitas") }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         Text(
             "Pengaturan",
             color = Color.White,
@@ -356,19 +334,11 @@ fun SettingsScreen() {
             Text("Aktivasi", color = Green, fontWeight = FontWeight.Bold)
             Text("Shizuku", color = Color.White)
             Text("Wireless Debugging", color = Color.White)
-            Text(
-                "Status aktivasi belum terhubung.",
-                color = Muted,
-                fontSize = 12.sp
-            )
+            Text("Status aktivasi belum terhubung.", color = Muted)
         }
 
         PanelCard {
-            Text(
-                "Pengaturan Tambahan",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
+            Text("Pengaturan Tambahan", color = Green)
             SettingRow("Tampilkan Koordinat Sentuhan", coordinates) {
                 coordinates = it
             }
@@ -378,11 +348,7 @@ fun SettingsScreen() {
         }
 
         PanelCard {
-            Text(
-                "Pengaturan Input",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
+            Text("Pengaturan Input", color = Green)
 
             listOf("Kompatibilitas", "Virtual").forEach { mode ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -450,9 +416,7 @@ fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
             .fillMaxWidth()
             .padding(vertical = 6.dp),
         shape = RoundedCornerShape(15.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Panel
-        )
+        colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Column(
             modifier = Modifier.padding(15.dp),
