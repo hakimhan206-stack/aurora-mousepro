@@ -2,6 +2,7 @@ package com.aurora.mousepro
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -66,7 +67,8 @@ private fun detectInputDevices(): InputStatus {
 
     for (deviceId in InputDevice.getDeviceIds()) {
         val device = InputDevice.getDevice(deviceId) ?: continue
-        if (!device.isVirtual) devices.add(device)
+        if (device.isVirtual || !device.isExternal) continue
+        devices.add(device)
     }
 
     return InputStatus(
@@ -88,8 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestedOrientation =
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         setContent {
             AuroraApp(mappingEngine)
@@ -113,13 +114,11 @@ class MainActivity : ComponentActivity() {
                         return true
                     }
 
-                    MappingEvent.Ignored -> {
-                        if (event.repeatCount > 0) {
-                            return true
-                        }
-                    }
+                    is MappingEvent.Release -> Unit
 
-                    else -> Unit
+                    MappingEvent.Ignored -> {
+                        if (event.repeatCount > 0) return true
+                    }
                 }
             }
 
@@ -134,6 +133,8 @@ class MainActivity : ComponentActivity() {
                         )
                         return true
                     }
+
+                    is MappingEvent.Press -> Unit
 
                     MappingEvent.Ignored -> Unit
                 }
@@ -186,14 +187,9 @@ fun AuroraApp(mappingEngine: MappingEngine) {
                 mappings = MappingEngine.createBasicMappings()
             )
 
-            val saved = mappingEngine.saveProfile(profile)
-
-            if (saved) {
+            if (mappingEngine.saveProfile(profile)) {
                 mappingEngine.loadProfile(selectedApp.packageName)
-                Log.d(
-                    TAG,
-                    "PROFILE ACTIVE: ${selectedApp.name}"
-                )
+                Log.d(TAG, "PROFILE ACTIVE: ${selectedApp.name}")
             } else {
                 Log.e(TAG, "PROFILE COULD NOT BE LOADED")
             }
@@ -266,8 +262,7 @@ fun AuroraApp(mappingEngine: MappingEngine) {
                             scope.launch {
                                 context.dataStore.edit {
                                     it[AuroraKeys.GAME_NAME] = app.name
-                                    it[AuroraKeys.GAME_PACKAGE] =
-                                        app.packageName
+                                    it[AuroraKeys.GAME_PACKAGE] = app.packageName
                                 }
                             }
                             page = "home"
@@ -277,18 +272,11 @@ fun AuroraApp(mappingEngine: MappingEngine) {
                     "account" -> AccountScreen()
 
                     "settings" -> SettingsScreen(
-                        coordinates = preferences?.get(
-                            AuroraKeys.COORDINATES
-                        ) ?: false,
-                        touches = preferences?.get(
-                            AuroraKeys.TOUCHES
-                        ) ?: false,
-                        hybrid = preferences?.get(
-                            AuroraKeys.HYBRID
-                        ) ?: false,
-                        inputMode = preferences?.get(
-                            AuroraKeys.INPUT_MODE
-                        ) ?: "Kompatibilitas",
+                        coordinates = preferences?.get(AuroraKeys.COORDINATES) ?: false,
+                        touches = preferences?.get(AuroraKeys.TOUCHES) ?: false,
+                        hybrid = preferences?.get(AuroraKeys.HYBRID) ?: false,
+                        inputMode = preferences?.get(AuroraKeys.INPUT_MODE)
+                            ?: "Kompatibilitas",
                         onCoordinatesChange = { value ->
                             scope.launch {
                                 context.dataStore.edit {
@@ -361,10 +349,7 @@ fun AppIcon(
     Box(
         modifier = modifier
             .size(52.dp)
-            .background(
-                Color(0xFF263B30),
-                RoundedCornerShape(12.dp)
-            ),
+            .background(Color(0xFF263B30), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
         if (drawable != null) {
@@ -464,10 +449,7 @@ fun HomeScreen(
                     }
                 }
             } else {
-                Text(
-                    "Belum ada game dipilih",
-                    color = Muted
-                )
+                Text("Belum ada game dipilih", color = Muted)
             }
 
             Spacer(Modifier.weight(1f))
@@ -475,9 +457,7 @@ fun HomeScreen(
             Button(
                 onClick = onAdd,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Green
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = Green)
             ) {
                 Text("Tambah Game", color = Background)
             }
@@ -505,27 +485,17 @@ fun HomeScreen(
 
             Spacer(Modifier.height(18.dp))
 
+            Text("Mouse", color = Color.White, fontWeight = FontWeight.SemiBold)
             Text(
-                "Mouse",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (inputStatus.mouseConnected) "Terhubung"
-                else "Belum terdeteksi",
+                if (inputStatus.mouseConnected) "Terhubung" else "Belum terdeteksi",
                 color = if (inputStatus.mouseConnected) Green else Muted
             )
 
             Spacer(Modifier.height(14.dp))
 
+            Text("Keyboard", color = Color.White, fontWeight = FontWeight.SemiBold)
             Text(
-                "Keyboard",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (inputStatus.keyboardConnected) "Terhubung"
-                else "Belum terdeteksi",
+                if (inputStatus.keyboardConnected) "Terhubung" else "Belum terdeteksi",
                 color = if (inputStatus.keyboardConnected) Green else Muted
             )
         }
@@ -612,9 +582,7 @@ fun AddGameScreen(
                         AppIcon(app.packageName)
                         Spacer(Modifier.width(12.dp))
 
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 app.name,
                                 color = Color.White,
@@ -627,9 +595,7 @@ fun AddGameScreen(
                             )
                         }
 
-                        TextButton(
-                            onClick = { onChoose(app) }
-                        ) {
+                        TextButton(onClick = { onChoose(app) }) {
                             Text("Tambah", color = Green)
                         }
                     }
@@ -652,11 +618,7 @@ fun AccountScreen() {
         Spacer(Modifier.height(15.dp))
 
         PanelCard {
-            Text(
-                "AURORA FREE",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
+            Text("AURORA FREE", color = Green, fontWeight = FontWeight.Bold)
             Text("Status: Gratis", color = Color.White)
 
             Spacer(Modifier.height(12.dp))
@@ -693,24 +655,14 @@ fun SettingsScreen(
             )
 
             PanelCard {
-                Text(
-                    "Aktivasi",
-                    color = Green,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Aktivasi", color = Green, fontWeight = FontWeight.Bold)
                 Text("Shizuku", color = Color.White)
                 Text("Wireless Debugging", color = Color.White)
-                Text(
-                    "Status aktivasi belum terhubung.",
-                    color = Muted
-                )
+                Text("Status aktivasi belum terhubung.", color = Muted)
             }
 
             PanelCard {
-                Text(
-                    "Pengaturan Tambahan",
-                    color = Green
-                )
+                Text("Pengaturan Tambahan", color = Green)
 
                 SettingRow(
                     "Tampilkan Koordinat Sentuhan",
@@ -728,26 +680,17 @@ fun SettingsScreen(
             PanelCard {
                 Text("Pengaturan Input", color = Green)
 
-                listOf(
-                    "Kompatibilitas",
-                    "Virtual"
-                ).forEach { mode ->
+                listOf("Kompatibilitas", "Virtual").forEach { mode ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
                             selected = inputMode == mode,
-                            onClick = {
-                                onInputModeChange(mode)
-                            }
+                            onClick = { onInputModeChange(mode) }
                         )
                         Text(mode, color = Color.White)
                     }
                 }
 
-                SettingRow(
-                    "Input Hybrid",
-                    hybrid,
-                    onHybridChange
-                )
+                SettingRow("Input Hybrid", hybrid, onHybridChange)
             }
 
             PanelCard {
@@ -770,9 +713,7 @@ fun PanelCard(
             .fillMaxWidth()
             .padding(vertical = 5.dp),
         shape = RoundedCornerShape(15.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Panel
-        )
+        colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Column(
             modifier = Modifier.padding(15.dp),
