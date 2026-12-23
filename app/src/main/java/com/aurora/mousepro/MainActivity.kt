@@ -3,8 +3,10 @@ package com.aurora.mousepro
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 private const val TAG = "AuroraMapping"
+private const val OVERLAY_PERMISSION_REQUEST = 1001
 
 private val Context.dataStore by preferencesDataStore(
     name = "aurora_settings"
@@ -87,13 +90,64 @@ class MainActivity : ComponentActivity() {
 
     private val mappingEngine = MappingEngine()
 
+    private fun openMappingOverlay() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !Settings.canDrawOverlays(this)
+        ) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivityForResult(
+                intent,
+                OVERLAY_PERMISSION_REQUEST
+            )
+            return
+        }
+
+        startOverlayService()
+    }
+
+    private fun startOverlayService() {
+        try {
+            startService(
+                Intent(this, MappingOverlayService::class.java)
+            )
+            Log.d(TAG, "MAPPING OVERLAY STARTED")
+        } catch (error: Exception) {
+            Log.e(TAG, "FAILED TO START OVERLAY", error)
+        }
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == OVERLAY_PERMISSION_REQUEST) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                Settings.canDrawOverlays(this)
+            ) {
+                startOverlayService()
+            } else {
+                Log.w(TAG, "OVERLAY PERMISSION NOT GRANTED")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         setContent {
-            AuroraApp(mappingEngine)
+            AuroraApp(
+                mappingEngine = mappingEngine,
+                onOpenOverlay = { openMappingOverlay() }
+            )
         }
     }
 
@@ -135,7 +189,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     is MappingEvent.Press -> Unit
-
                     MappingEvent.Ignored -> Unit
                 }
             }
@@ -153,7 +206,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AuroraApp(mappingEngine: MappingEngine) {
+fun AuroraApp(
+    mappingEngine: MappingEngine,
+    onOpenOverlay: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -253,7 +309,8 @@ fun AuroraApp(mappingEngine: MappingEngine) {
                                     .getLaunchIntentForPackage(app.packageName)
                                     ?.let(context::startActivity)
                             }
-                        }
+                        },
+                        onOpenOverlay = onOpenOverlay
                     )
 
                     "add" -> AddGameScreen(
@@ -374,7 +431,8 @@ fun AppIcon(
 fun HomeScreen(
     selectedApp: InstalledApp?,
     onAdd: () -> Unit,
-    onStart: () -> Unit
+    onStart: () -> Unit,
+    onOpenOverlay: () -> Unit
 ) {
     var inputStatus by remember {
         mutableStateOf(detectInputDevices())
@@ -468,6 +526,13 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Mulai Game")
+            }
+
+            OutlinedButton(
+                onClick = onOpenOverlay,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("MAPPING EDITOR", color = Green)
             }
         }
 
