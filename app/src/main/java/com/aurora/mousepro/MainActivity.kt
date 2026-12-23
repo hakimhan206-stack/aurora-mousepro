@@ -37,6 +37,10 @@ data class InstalledApp(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        requestedOrientation =
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
         setContent {
             AuroraApp()
         }
@@ -60,25 +64,42 @@ fun AuroraApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Background)
-                .padding(18.dp)
+                .padding(horizontal = 22.dp, vertical = 12.dp)
         ) {
-            Text(
-                "AURORA",
-                color = Green,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Black
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        "AURORA",
+                        color = Green,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        "MOUSEPRO",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        letterSpacing = 4.sp
+                    )
+                }
 
-            Text(
-                "MOUSEPRO",
-                color = Color.White,
-                fontSize = 13.sp,
-                letterSpacing = 4.sp
-            )
+                Text(
+                    "MENU",
+                    color = Green,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(10.dp))
 
-            Box(Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 when (page) {
                     "home" -> HomeScreen(
                         selectedApp = selectedApp,
@@ -115,8 +136,8 @@ fun AuroraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(top = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     BottomItem("Mulai Game", page == "home") {
                         page = "home"
@@ -181,31 +202,31 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onStart: () -> Unit
 ) {
-    Column {
-        Text(
-            "Mulai Game",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(18.dp))
-
-        PanelCard {
+    Row(
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        PanelCard(
+            modifier = Modifier
+                .weight(1.3f)
+                .fillMaxHeight()
+        ) {
             Text(
                 "DAFTAR GAME",
                 color = Green,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             if (selectedApp != null) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     AppIcon(selectedApp.packageName)
+
+                    Spacer(Modifier.width(12.dp))
 
                     Column {
                         Text(
@@ -213,7 +234,6 @@ fun HomeScreen(
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold
                         )
-
                         Text(
                             selectedApp.packageName,
                             color = Muted,
@@ -228,7 +248,7 @@ fun HomeScreen(
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.weight(1f))
 
             Button(
                 onClick = onAdd,
@@ -237,10 +257,7 @@ fun HomeScreen(
                     containerColor = Green
                 )
             ) {
-                Text(
-                    "Tambah Game",
-                    color = Background
-                )
+                Text("Tambah Game", color = Background)
             }
 
             OutlinedButton(
@@ -252,19 +269,35 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        PanelCard {
+        PanelCard(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        ) {
             Text(
-                "Status Perangkat",
+                "STATUS PERANGKAT",
                 color = Green,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(18.dp))
 
-            Text("Mouse: Belum terdeteksi", color = Muted)
-            Text("Keyboard: Belum terdeteksi", color = Muted)
+            Text(
+                "Mouse",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text("Belum terdeteksi", color = Muted)
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                "Keyboard",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text("Belum terdeteksi", color = Muted)
         }
     }
 }
@@ -311,7 +344,7 @@ fun AddGameScreen(
             modifier = Modifier.clickable { onBack() }
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         Text(
             "Tambah Game",
@@ -320,19 +353,13 @@ fun AddGameScreen(
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(Modifier.height(12.dp))
-
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = {
-                Text("Cari aplikasi...")
-            },
+            placeholder = { Text("Cari aplikasi...") },
             singleLine = true
         )
-
-        Spacer(Modifier.height(10.dp))
 
         Text(
             "Aplikasi ditemukan: ${filteredApps.size}",
@@ -363,7 +390,6 @@ fun AddGameScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold
                             )
-
                             Text(
                                 app.packageName,
                                 color = Muted,
@@ -396,20 +422,12 @@ fun AccountScreen() {
         Spacer(Modifier.height(15.dp))
 
         PanelCard {
-            Text(
-                "AURORA FREE",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
-
+            Text("AURORA FREE", color = Green, fontWeight = FontWeight.Bold)
             Text("Status: Gratis", color = Color.White)
-
-            Spacer(Modifier.height(16.dp))
-
+            Spacer(Modifier.height(12.dp))
             Text("Informasi Perangkat", color = Green)
             Text("Model: ${Build.MODEL}", color = Muted)
             Text("Android: ${Build.VERSION.RELEASE}", color = Muted)
-
             Text(
                 "ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "-"}",
                 color = Muted
@@ -423,93 +441,71 @@ fun SettingsScreen() {
     var coordinates by remember { mutableStateOf(false) }
     var touches by remember { mutableStateOf(false) }
     var hybrid by remember { mutableStateOf(false) }
-    var inputMode by remember {
-        mutableStateOf("Kompatibilitas")
-    }
+    var inputMode by remember { mutableStateOf("Kompatibilitas") }
 
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            "Pengaturan",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        PanelCard {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
             Text(
-                "Aktivasi",
-                color = Green,
+                "Pengaturan",
+                color = Color.White,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            Text("Shizuku", color = Color.White)
-            Text("Wireless Debugging", color = Color.White)
-            Text(
-                "Status aktivasi belum terhubung.",
-                color = Muted
-            )
-        }
-
-        PanelCard {
-            Text("Pengaturan Tambahan", color = Green)
-
-            SettingRow(
-                "Tampilkan Koordinat Sentuhan",
-                coordinates
-            ) {
-                coordinates = it
+            PanelCard {
+                Text("Aktivasi", color = Green, fontWeight = FontWeight.Bold)
+                Text("Shizuku", color = Color.White)
+                Text("Wireless Debugging", color = Color.White)
+                Text("Status aktivasi belum terhubung.", color = Muted)
             }
 
-            SettingRow(
-                "Tampilkan Sentuhan",
-                touches
-            ) {
-                touches = it
-            }
-        }
-
-        PanelCard {
-            Text("Pengaturan Input", color = Green)
-
-            listOf("Kompatibilitas", "Virtual").forEach { mode ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = inputMode == mode,
-                        onClick = { inputMode = mode }
-                    )
-
-                    Text(mode, color = Color.White)
+            PanelCard {
+                Text("Pengaturan Tambahan", color = Green)
+                SettingRow("Tampilkan Koordinat Sentuhan", coordinates) {
+                    coordinates = it
+                }
+                SettingRow("Tampilkan Sentuhan", touches) {
+                    touches = it
                 }
             }
 
-            SettingRow("Input Hybrid", hybrid) {
-                hybrid = it
+            PanelCard {
+                Text("Pengaturan Input", color = Green)
+
+                listOf("Kompatibilitas", "Virtual").forEach { mode ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = inputMode == mode,
+                            onClick = { inputMode = mode }
+                        )
+                        Text(mode, color = Color.White)
+                    }
+                }
+
+                SettingRow("Input Hybrid", hybrid) {
+                    hybrid = it
+                }
             }
-        }
 
-        PanelCard {
-            Text("Bahasa", color = Color.White)
-            Text("Indonesia", color = Muted)
-
-            Spacer(Modifier.height(8.dp))
-
-            Text("Dukung Kami", color = Color.White)
+            PanelCard {
+                Text("Bahasa", color = Color.White)
+                Text("Indonesia", color = Muted)
+                Spacer(Modifier.height(8.dp))
+                Text("Dukung Kami", color = Color.White)
+            }
         }
     }
 }
 
 @Composable
 fun PanelCard(
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 5.dp),
         shape = RoundedCornerShape(15.dp),
         colors = CardDefaults.cardColors(
             containerColor = Panel
@@ -555,7 +551,7 @@ fun BottomItem(
     Text(
         title,
         color = if (active) Green else Muted,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier
             .clickable { onClick() }
             .padding(8.dp)
