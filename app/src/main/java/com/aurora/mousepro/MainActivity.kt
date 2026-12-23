@@ -60,15 +60,22 @@ data class InputStatus(
 
 private fun detectInputDevices(): InputStatus {
     val devices = InputDevice.getDeviceIds()
-        .mapNotNull { InputDevice.getDevice(it) }
-        .filter { !it.isVirtual }
+        .map { deviceId ->
+            InputDevice.getDevice(deviceId)
+        }
+        .filterNotNull()
+        .filter { device ->
+            !device.isVirtual
+        }
 
     return InputStatus(
-        mouseConnected = devices.any {
-            it.supportsSource(InputDevice.SOURCE_MOUSE)
+        mouseConnected = devices.any { device ->
+            (device.sources and InputDevice.SOURCE_MOUSE) ==
+                InputDevice.SOURCE_MOUSE
         },
-        keyboardConnected = devices.any {
-            it.supportsSource(InputDevice.SOURCE_KEYBOARD)
+        keyboardConnected = devices.any { device ->
+            (device.sources and InputDevice.SOURCE_KEYBOARD) ==
+                InputDevice.SOURCE_KEYBOARD
         }
     )
 }
@@ -106,7 +113,9 @@ fun AuroraApp() {
 
         if (name != null && packageName != null) {
             InstalledApp(name, packageName)
-        } else null
+        } else {
+            null
+        }
     }
 
     MaterialTheme(
@@ -307,19 +316,21 @@ fun HomeScreen(
     val context = LocalContext.current
 
     DisposableEffect(context) {
-        val listener = object : android.hardware.input.InputManager.InputDeviceListener {
-            override fun onInputDeviceAdded(deviceId: Int) {
-                inputStatus = detectInputDevices()
-            }
+        val listener =
+            object : android.hardware.input.InputManager.InputDeviceListener {
 
-            override fun onInputDeviceRemoved(deviceId: Int) {
-                inputStatus = detectInputDevices()
-            }
+                override fun onInputDeviceAdded(deviceId: Int) {
+                    inputStatus = detectInputDevices()
+                }
 
-            override fun onInputDeviceChanged(deviceId: Int) {
-                inputStatus = detectInputDevices()
+                override fun onInputDeviceRemoved(deviceId: Int) {
+                    inputStatus = detectInputDevices()
+                }
+
+                override fun onInputDeviceChanged(deviceId: Int) {
+                    inputStatus = detectInputDevices()
+                }
             }
-        }
 
         val inputManager = context.getSystemService(
             Context.INPUT_SERVICE
