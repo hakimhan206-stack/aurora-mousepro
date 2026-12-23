@@ -1,822 +1,214 @@
 package com.aurora.mousepro
 
-import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.Bundle
-import android.util.Log
-import android.view.InputDevice
 import android.view.KeyEvent
-import android.widget.ImageView
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.datastore.preferences.core.*
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.launch
 
-private const val TAG = "AuroraMapping"
+enum class MappingAction {
+    TOUCH,
+    HOLD,
+    JOYSTICK,
+    CAMERA,
+    CUSTOM
+}
 
-private val Context.dataStore by preferencesDataStore(
-    name = "aurora_settings"
+data class KeyMapping(
+    val keyCode: Int,
+    val label: String,
+    val action: MappingAction,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val enabled: Boolean = true
+) {
+    fun isValid(): Boolean {
+        return keyCode > 0 &&
+            label.isNotBlank() &&
+            x in 0f..1f &&
+            y in 0f..1f
+    }
+}
+
+data class GameProfile(
+    val gameName: String,
+    val packageName: String,
+    val mappings: List<KeyMapping> = emptyList()
 )
 
-private object AuroraKeys {
-    val GAME_NAME = stringPreferencesKey("game_name")
-    val GAME_PACKAGE = stringPreferencesKey("game_package")
-    val COORDINATES = booleanPreferencesKey("coordinates")
-    val TOUCHES = booleanPreferencesKey("touches")
-    val HYBRID = booleanPreferencesKey("hybrid")
-    val INPUT_MODE = stringPreferencesKey("input_mode")
+sealed class MappingEvent {
+    data class Press(val mapping: KeyMapping) : MappingEvent()
+    data class Release(val mapping: KeyMapping) : MappingEvent()
+    data object Ignored : MappingEvent()
 }
 
-private val Background = Color(0xFF080D0B)
-private val Panel = Color(0xFF142019)
-private val Green = Color(0xFF42E98B)
-private val Muted = Color(0xFF9AA99F)
+class MappingEngine {
 
-data class InstalledApp(
-    val name: String,
-    val packageName: String
-)
+    private val profiles = mutableMapOf<String, GameProfile>()
+    private val pressedKeys = mutableSetOf<Int>()
+    private var activeProfile: GameProfile? = null
 
-data class InputStatus(
-    val mouseConnected: Boolean,
-    val keyboardConnected: Boolean
-)
+    fun saveProfile(profile: GameProfile): Boolean {
+        if (profile.gameName.isBlank()) return false
+        if (profile.packageName.isBlank()) return false
+        if (profile.mappings.any { !it.isValid() }) return false
 
-private fun detectInputDevices(): InputStatus {
-    val devices = mutableListOf<InputDevice>()
+        if (profile.mappings
+                .groupBy { it.keyCode }
+                .any { it.value.size > 1 }
+        ) return false
 
-    for (deviceId in InputDevice.getDeviceIds()) {
-        val device = InputDevice.getDevice(deviceId) ?: continue
-        if (!device.isVirtual) devices.add(device)
+        profiles[profile.packageName] = profile
+        return true
     }
 
-    return InputStatus(
-        mouseConnected = devices.any {
-            (it.sources and InputDevice.SOURCE_MOUSE) ==
-                InputDevice.SOURCE_MOUSE
-        },
-        keyboardConnected = devices.any {
-            (it.sources and InputDevice.SOURCE_KEYBOARD) ==
-                InputDevice.SOURCE_KEYBOARD
-        }
-    )
-}
-
-class MainActivity : ComponentActivity() {
-
-    private val mappingEngine = MappingEngine()
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        requestedOrientation =
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-
-        setContent {
-            AuroraApp(mappingEngine)
-        }
+    fun loadProfile(packageName: String): Boolean {
+        val profile = profiles[packageName] ?: return false
+        activeProfile = profile
+        pressedKeys.clear()
+        return true
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> {
-                when (
-                    val result = mappingEngine.onKeyDown(
-                        event.keyCode,
-                        event.repeatCount
-                    )
-                ) {
-                    is MappingEvent.Press -> {
-                        Log.d(
-                            TAG,
-                            "KEY DOWN: ${result.mapping.label} - ${result.mapping.action}"
-                        )
-                        return true
-                    }
+    fun getActiveProfile(): GameProfile? = activeProfile
 
-                    MappingEvent.Ignored -> {
-                        if (event.repeatCount > 0) {
-                            return true
-                        }
-                    }
+    fun getProfiles(): List<GameProfile> =
+        profiles.values.toList()
 
-                    else -> Unit
-                }
+    fun addMapping(mapping: KeyMapping): Boolean {
+        if (!mapping.isValid()) return false
+
+        val profile = activeProfile ?: return false
+
+        if (profile.mappings.any {
+                it.keyCode == mapping.keyCode
             }
+        ) return false
 
-            KeyEvent.ACTION_UP -> {
-                when (
-                    val result = mappingEngine.onKeyUp(event.keyCode)
-                ) {
-                    is MappingEvent.Release -> {
-                        Log.d(
-                            TAG,
-                            "KEY UP: ${result.mapping.label} - ${result.mapping.action}"
-                        )
-                        return true
-                    }
+        val updated = profile.copy(
+            mappings = profile.mappings + mapping
+        )
 
-                    MappingEvent.Ignored -> Unit
-                }
+        activeProfile = updated
+        profiles[profile.packageName] = updated
+
+        return true
+    }
+
+    fun removeMapping(keyCode: Int): Boolean {
+        val profile = activeProfile ?: return false
+
+        val updatedMappings = profile.mappings.filterNot {
+            it.keyCode == keyCode
+        }
+
+        if (updatedMappings.size == profile.mappings.size) {
+            return false
+        }
+
+        val updated = profile.copy(
+            mappings = updatedMappings
+        )
+
+        activeProfile = updated
+        profiles[profile.packageName] = updated
+        pressedKeys.remove(keyCode)
+
+        return true
+    }
+
+    fun onKeyDown(
+        keyCode: Int,
+        repeatCount: Int = 0
+    ): MappingEvent {
+        if (repeatCount > 0) return MappingEvent.Ignored
+
+        val profile = activeProfile ?: return MappingEvent.Ignored
+
+        val mapping = profile.mappings.firstOrNull {
+            it.keyCode == keyCode && it.enabled
+        } ?: return MappingEvent.Ignored
+
+        if (!pressedKeys.add(keyCode)) {
+            return MappingEvent.Ignored
+        }
+
+        return MappingEvent.Press(mapping)
+    }
+
+    fun onKeyUp(keyCode: Int): MappingEvent {
+        val profile = activeProfile ?: return MappingEvent.Ignored
+
+        if (!pressedKeys.remove(keyCode)) {
+            return MappingEvent.Ignored
+        }
+
+        val mapping = profile.mappings.firstOrNull {
+            it.keyCode == keyCode
+        } ?: return MappingEvent.Ignored
+
+        return MappingEvent.Release(mapping)
+    }
+
+    fun releaseAll(): List<MappingEvent.Release> {
+        val profile = activeProfile ?: return emptyList()
+
+        val released = pressedKeys.mapNotNull { keyCode ->
+            profile.mappings.firstOrNull {
+                it.keyCode == keyCode
+            }?.let {
+                MappingEvent.Release(it)
             }
         }
 
-        return super.dispatchKeyEvent(event)
+        pressedKeys.clear()
+        return released
     }
 
-    override fun onPause() {
-        mappingEngine.releaseAll().forEach {
-            Log.d(TAG, "KEY RELEASE: ${it.mapping.label}")
-        }
-        super.onPause()
-    }
-}
-
-@Composable
-fun AuroraApp(mappingEngine: MappingEngine) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    val preferences by context.dataStore.data
-        .catch { emit(emptyPreferences()) }
-        .collectAsState(initial = null)
-
-    var page by remember { mutableStateOf("home") }
-
-    val selectedApp = remember(
-        preferences?.get(AuroraKeys.GAME_NAME),
-        preferences?.get(AuroraKeys.GAME_PACKAGE)
-    ) {
-        val name = preferences?.get(AuroraKeys.GAME_NAME)
-        val packageName = preferences?.get(AuroraKeys.GAME_PACKAGE)
-
-        if (name != null && packageName != null) {
-            InstalledApp(name, packageName)
-        } else {
-            null
-        }
+    fun clear() {
+        pressedKeys.clear()
+        activeProfile = null
     }
 
-    LaunchedEffect(selectedApp) {
-        if (selectedApp == null) {
-            mappingEngine.clear()
-        } else {
-            val profile = GameProfile(
-                gameName = selectedApp.name,
-                packageName = selectedApp.packageName,
-                mappings = MappingEngine.createBasicMappings()
-            )
-
-            val saved = mappingEngine.saveProfile(profile)
-
-            if (saved) {
-                mappingEngine.loadProfile(selectedApp.packageName)
-                Log.d(
-                    TAG,
-                    "PROFILE ACTIVE: ${selectedApp.name}"
+    companion object {
+        fun createBasicMappings(): List<KeyMapping> {
+            return listOf(
+                KeyMapping(
+                    KeyEvent.KEYCODE_W,
+                    "W",
+                    MappingAction.JOYSTICK
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_A,
+                    "A",
+                    MappingAction.JOYSTICK
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_S,
+                    "S",
+                    MappingAction.JOYSTICK
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_D,
+                    "D",
+                    MappingAction.JOYSTICK
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_SPACE,
+                    "SPACE",
+                    MappingAction.TOUCH
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_SHIFT_LEFT,
+                    "SHIFT",
+                    MappingAction.HOLD
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_R,
+                    "R",
+                    MappingAction.TOUCH
+                ),
+                KeyMapping(
+                    KeyEvent.KEYCODE_C,
+                    "C",
+                    MappingAction.TOUCH
                 )
-            } else {
-                Log.e(TAG, "PROFILE COULD NOT BE LOADED")
-            }
-        }
-    }
-
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Green,
-            background = Background,
-            surface = Panel
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Background)
-                .padding(horizontal = 22.dp, vertical = 12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        "AURORA",
-                        color = Green,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        "MOUSEPRO",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        letterSpacing = 4.sp
-                    )
-                }
-
-                Text(
-                    "MENU",
-                    color = Green,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                when (page) {
-                    "home" -> HomeScreen(
-                        selectedApp = selectedApp,
-                        onAdd = { page = "add" },
-                        onStart = {
-                            selectedApp?.let { app ->
-                                context.packageManager
-                                    .getLaunchIntentForPackage(app.packageName)
-                                    ?.let(context::startActivity)
-                            }
-                        }
-                    )
-
-                    "add" -> AddGameScreen(
-                        onBack = { page = "home" },
-                        onChoose = { app ->
-                            scope.launch {
-                                context.dataStore.edit {
-                                    it[AuroraKeys.GAME_NAME] = app.name
-                                    it[AuroraKeys.GAME_PACKAGE] =
-                                        app.packageName
-                                }
-                            }
-                            page = "home"
-                        }
-                    )
-
-                    "account" -> AccountScreen()
-
-                    "settings" -> SettingsScreen(
-                        coordinates = preferences?.get(
-                            AuroraKeys.COORDINATES
-                        ) ?: false,
-                        touches = preferences?.get(
-                            AuroraKeys.TOUCHES
-                        ) ?: false,
-                        hybrid = preferences?.get(
-                            AuroraKeys.HYBRID
-                        ) ?: false,
-                        inputMode = preferences?.get(
-                            AuroraKeys.INPUT_MODE
-                        ) ?: "Kompatibilitas",
-                        onCoordinatesChange = { value ->
-                            scope.launch {
-                                context.dataStore.edit {
-                                    it[AuroraKeys.COORDINATES] = value
-                                }
-                            }
-                        },
-                        onTouchesChange = { value ->
-                            scope.launch {
-                                context.dataStore.edit {
-                                    it[AuroraKeys.TOUCHES] = value
-                                }
-                            }
-                        },
-                        onHybridChange = { value ->
-                            scope.launch {
-                                context.dataStore.edit {
-                                    it[AuroraKeys.HYBRID] = value
-                                }
-                            }
-                        },
-                        onInputModeChange = { value ->
-                            scope.launch {
-                                context.dataStore.edit {
-                                    it[AuroraKeys.INPUT_MODE] = value
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-
-            if (page != "add") {
-                HorizontalDivider(color = Panel)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    BottomItem("Mulai Game", page == "home") {
-                        page = "home"
-                    }
-                    BottomItem("Akun Saya", page == "account") {
-                        page = "account"
-                    }
-                    BottomItem("Pengaturan", page == "settings") {
-                        page = "settings"
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AppIcon(
-    packageName: String,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-
-    val drawable = remember(packageName) {
-        runCatching {
-            context.packageManager.getApplicationIcon(packageName)
-        }.getOrNull()
-    }
-
-    Box(
-        modifier = modifier
-            .size(52.dp)
-            .background(
-                Color(0xFF263B30),
-                RoundedCornerShape(12.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        if (drawable != null) {
-            AndroidView(
-                factory = { imageContext ->
-                    ImageView(imageContext).apply {
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        setImageDrawable(drawable)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(5.dp)
-            )
-        } else {
-            Text("🎮", fontSize = 25.sp)
-        }
-    }
-}
-
-@Composable
-fun HomeScreen(
-    selectedApp: InstalledApp?,
-    onAdd: () -> Unit,
-    onStart: () -> Unit
-) {
-    var inputStatus by remember {
-        mutableStateOf(detectInputDevices())
-    }
-
-    val context = LocalContext.current
-
-    DisposableEffect(context) {
-        val listener =
-            object : android.hardware.input.InputManager.InputDeviceListener {
-
-                override fun onInputDeviceAdded(deviceId: Int) {
-                    inputStatus = detectInputDevices()
-                }
-
-                override fun onInputDeviceRemoved(deviceId: Int) {
-                    inputStatus = detectInputDevices()
-                }
-
-                override fun onInputDeviceChanged(deviceId: Int) {
-                    inputStatus = detectInputDevices()
-                }
-            }
-
-        val inputManager = context.getSystemService(
-            Context.INPUT_SERVICE
-        ) as android.hardware.input.InputManager
-
-        inputManager.registerInputDeviceListener(
-            listener,
-            android.os.Handler(context.mainLooper)
-        )
-
-        onDispose {
-            inputManager.unregisterInputDeviceListener(listener)
-        }
-    }
-
-    Row(
-        modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        PanelCard(
-            modifier = Modifier
-                .weight(1.3f)
-                .fillMaxHeight()
-        ) {
-            Text(
-                "DAFTAR GAME",
-                color = Green,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            if (selectedApp != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(selectedApp.packageName)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            selectedApp.name,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            selectedApp.packageName,
-                            color = Muted,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    "Belum ada game dipilih",
-                    color = Muted
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Button(
-                onClick = onAdd,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Green
-                )
-            ) {
-                Text("Tambah Game", color = Background)
-            }
-
-            OutlinedButton(
-                onClick = onStart,
-                enabled = selectedApp != null,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Mulai Game")
-            }
-        }
-
-        PanelCard(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        ) {
-            Text(
-                "STATUS PERANGKAT",
-                color = Green,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            Text(
-                "Mouse",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (inputStatus.mouseConnected) "Terhubung"
-                else "Belum terdeteksi",
-                color = if (inputStatus.mouseConnected) Green else Muted
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                "Keyboard",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                if (inputStatus.keyboardConnected) "Terhubung"
-                else "Belum terdeteksi",
-                color = if (inputStatus.keyboardConnected) Green else Muted
             )
         }
     }
-}
-
-@Composable
-fun AddGameScreen(
-    onBack: () -> Unit,
-    onChoose: (InstalledApp) -> Unit
-) {
-    val context = LocalContext.current
-    val packageManager = context.packageManager
-
-    var search by remember { mutableStateOf("") }
-
-    val installedApps = remember {
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-
-        packageManager.queryIntentActivities(intent, 0)
-            .mapNotNull { info ->
-                val app = info.activityInfo.applicationInfo
-
-                if (app.packageName == context.packageName) {
-                    null
-                } else {
-                    InstalledApp(
-                        name = app.loadLabel(packageManager).toString(),
-                        packageName = app.packageName
-                    )
-                }
-            }
-            .distinctBy { it.packageName }
-            .sortedBy { it.name.lowercase() }
-    }
-
-    val filteredApps = installedApps.filter {
-        it.name.contains(search, ignoreCase = true)
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            "‹ Kembali",
-            color = Green,
-            modifier = Modifier.clickable { onBack() }
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "Tambah Game",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Cari aplikasi...") },
-            singleLine = true
-        )
-
-        Text(
-            "Aplikasi ditemukan: ${filteredApps.size}",
-            color = Green,
-            fontSize = 12.sp
-        )
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            items(filteredApps) { app ->
-                PanelCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppIcon(app.packageName)
-                        Spacer(Modifier.width(12.dp))
-
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                app.name,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                app.packageName,
-                                color = Muted,
-                                fontSize = 10.sp
-                            )
-                        }
-
-                        TextButton(
-                            onClick = { onChoose(app) }
-                        ) {
-                            Text("Tambah", color = Green)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AccountScreen() {
-    Column {
-        Text(
-            "Akun Saya",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(15.dp))
-
-        PanelCard {
-            Text(
-                "AURORA FREE",
-                color = Green,
-                fontWeight = FontWeight.Bold
-            )
-            Text("Status: Gratis", color = Color.White)
-
-            Spacer(Modifier.height(12.dp))
-
-            Text("Informasi Perangkat", color = Green)
-            Text("Model: ${Build.MODEL}", color = Muted)
-            Text("Android: ${Build.VERSION.RELEASE}", color = Muted)
-            Text(
-                "ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "-"}",
-                color = Muted
-            )
-        }
-    }
-}
-
-@Composable
-fun SettingsScreen(
-    coordinates: Boolean,
-    touches: Boolean,
-    hybrid: Boolean,
-    inputMode: String,
-    onCoordinatesChange: (Boolean) -> Unit,
-    onTouchesChange: (Boolean) -> Unit,
-    onHybridChange: (Boolean) -> Unit,
-    onInputModeChange: (String) -> Unit
-) {
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Text(
-                "Pengaturan",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            PanelCard {
-                Text(
-                    "Aktivasi",
-                    color = Green,
-                    fontWeight = FontWeight.Bold
-                )
-                Text("Shizuku", color = Color.White)
-                Text("Wireless Debugging", color = Color.White)
-                Text(
-                    "Status aktivasi belum terhubung.",
-                    color = Muted
-                )
-            }
-
-            PanelCard {
-                Text(
-                    "Pengaturan Tambahan",
-                    color = Green
-                )
-
-                SettingRow(
-                    "Tampilkan Koordinat Sentuhan",
-                    coordinates,
-                    onCoordinatesChange
-                )
-
-                SettingRow(
-                    "Tampilkan Sentuhan",
-                    touches,
-                    onTouchesChange
-                )
-            }
-
-            PanelCard {
-                Text("Pengaturan Input", color = Green)
-
-                listOf(
-                    "Kompatibilitas",
-                    "Virtual"
-                ).forEach { mode ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = inputMode == mode,
-                            onClick = {
-                                onInputModeChange(mode)
-                            }
-                        )
-                        Text(mode, color = Color.White)
-                    }
-                }
-
-                SettingRow(
-                    "Input Hybrid",
-                    hybrid,
-                    onHybridChange
-                )
-            }
-
-            PanelCard {
-                Text("Bahasa", color = Color.White)
-                Text("Indonesia", color = Muted)
-                Spacer(Modifier.height(8.dp))
-                Text("Dukung Kami", color = Color.White)
-            }
-        }
-    }
-}
-
-@Composable
-fun PanelCard(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(15.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Panel
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(15.dp),
-            content = content
-        )
-    }
-}
-
-@Composable
-fun SettingRow(
-    title: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title,
-            color = Color.White,
-            modifier = Modifier.weight(1f),
-            fontSize = 12.sp
-        )
-
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange
-        )
-    }
-}
-
-@Composable
-fun BottomItem(
-    title: String,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    Text(
-        title,
-        color = if (active) Green else Muted,
-        fontSize = 12.sp,
-        modifier = Modifier
-            .clickable { onClick() }
-            .padding(8.dp)
-    )
 }
