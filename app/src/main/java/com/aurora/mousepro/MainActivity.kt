@@ -1,9 +1,11 @@
 package com.aurora.mousepro
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.graphics.drawable.Drawable
+import android.view.InputDevice
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,15 +25,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
-private val android.content.Context.dataStore by preferencesDataStore(
+private val Context.dataStore by preferencesDataStore(
     name = "aurora_settings"
 )
 
@@ -54,6 +53,26 @@ data class InstalledApp(
     val packageName: String
 )
 
+data class InputStatus(
+    val mouseConnected: Boolean,
+    val keyboardConnected: Boolean
+)
+
+private fun detectInputDevices(): InputStatus {
+    val devices = InputDevice.getDeviceIds()
+        .mapNotNull { InputDevice.getDevice(it) }
+        .filter { !it.isVirtual }
+
+    return InputStatus(
+        mouseConnected = devices.any {
+            it.supportsSource(InputDevice.SOURCE_MOUSE)
+        },
+        keyboardConnected = devices.any {
+            it.supportsSource(InputDevice.SOURCE_KEYBOARD)
+        }
+    )
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,9 +92,7 @@ fun AuroraApp() {
     val scope = rememberCoroutineScope()
 
     val preferences by context.dataStore.data
-        .catch {
-            emit(emptyPreferences())
-        }
+        .catch { emit(emptyPreferences()) }
         .collectAsState(initial = null)
 
     var page by remember { mutableStateOf("home") }
@@ -89,9 +106,7 @@ fun AuroraApp() {
 
         if (name != null && packageName != null) {
             InstalledApp(name, packageName)
-        } else {
-            null
-        }
+        } else null
     }
 
     MaterialTheme(
@@ -119,7 +134,6 @@ fun AuroraApp() {
                         fontSize = 25.sp,
                         fontWeight = FontWeight.Black
                     )
-
                     Text(
                         "MOUSEPRO",
                         color = Color.White,
@@ -148,13 +162,9 @@ fun AuroraApp() {
                         onAdd = { page = "add" },
                         onStart = {
                             selectedApp?.let { app ->
-                                val launchIntent =
-                                    context.packageManager
-                                        .getLaunchIntentForPackage(app.packageName)
-
-                                if (launchIntent != null) {
-                                    context.startActivity(launchIntent)
-                                }
+                                context.packageManager
+                                    .getLaunchIntentForPackage(app.packageName)
+                                    ?.let(context::startActivity)
                             }
                         }
                     )
@@ -169,7 +179,6 @@ fun AuroraApp() {
                                         app.packageName
                                 }
                             }
-
                             page = "home"
                         }
                     )
@@ -180,19 +189,15 @@ fun AuroraApp() {
                         coordinates = preferences?.get(
                             AuroraKeys.COORDINATES
                         ) ?: false,
-
                         touches = preferences?.get(
                             AuroraKeys.TOUCHES
                         ) ?: false,
-
                         hybrid = preferences?.get(
                             AuroraKeys.HYBRID
                         ) ?: false,
-
                         inputMode = preferences?.get(
                             AuroraKeys.INPUT_MODE
                         ) ?: "Kompatibilitas",
-
                         onCoordinatesChange = { value ->
                             scope.launch {
                                 context.dataStore.edit {
@@ -200,7 +205,6 @@ fun AuroraApp() {
                                 }
                             }
                         },
-
                         onTouchesChange = { value ->
                             scope.launch {
                                 context.dataStore.edit {
@@ -208,7 +212,6 @@ fun AuroraApp() {
                                 }
                             }
                         },
-
                         onHybridChange = { value ->
                             scope.launch {
                                 context.dataStore.edit {
@@ -216,7 +219,6 @@ fun AuroraApp() {
                                 }
                             }
                         },
-
                         onInputModeChange = { value ->
                             scope.launch {
                                 context.dataStore.edit {
@@ -240,11 +242,9 @@ fun AuroraApp() {
                     BottomItem("Mulai Game", page == "home") {
                         page = "home"
                     }
-
                     BottomItem("Akun Saya", page == "account") {
                         page = "account"
                     }
-
                     BottomItem("Pengaturan", page == "settings") {
                         page = "settings"
                     }
@@ -300,6 +300,41 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onStart: () -> Unit
 ) {
+    var inputStatus by remember {
+        mutableStateOf(detectInputDevices())
+    }
+
+    val context = LocalContext.current
+
+    DisposableEffect(context) {
+        val listener = object : android.hardware.input.InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) {
+                inputStatus = detectInputDevices()
+            }
+
+            override fun onInputDeviceRemoved(deviceId: Int) {
+                inputStatus = detectInputDevices()
+            }
+
+            override fun onInputDeviceChanged(deviceId: Int) {
+                inputStatus = detectInputDevices()
+            }
+        }
+
+        val inputManager = context.getSystemService(
+            Context.INPUT_SERVICE
+        ) as android.hardware.input.InputManager
+
+        inputManager.registerInputDeviceListener(
+            listener,
+            android.os.Handler(context.mainLooper)
+        )
+
+        onDispose {
+            inputManager.unregisterInputDeviceListener(listener)
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -319,20 +354,15 @@ fun HomeScreen(
             Spacer(Modifier.height(14.dp))
 
             if (selectedApp != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(selectedApp.packageName)
-
                     Spacer(Modifier.width(12.dp))
-
                     Column {
                         Text(
                             selectedApp.name,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold
                         )
-
                         Text(
                             selectedApp.packageName,
                             color = Muted,
@@ -387,8 +417,11 @@ fun HomeScreen(
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold
             )
-
-            Text("Belum terdeteksi", color = Muted)
+            Text(
+                if (inputStatus.mouseConnected) "Terhubung"
+                else "Belum terdeteksi",
+                color = if (inputStatus.mouseConnected) Green else Muted
+            )
 
             Spacer(Modifier.height(14.dp))
 
@@ -397,8 +430,11 @@ fun HomeScreen(
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold
             )
-
-            Text("Belum terdeteksi", color = Muted)
+            Text(
+                if (inputStatus.keyboardConnected) "Terhubung"
+                else "Belum terdeteksi",
+                color = if (inputStatus.keyboardConnected) Green else Muted
+            )
         }
     }
 }
@@ -481,7 +517,6 @@ fun AddGameScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AppIcon(app.packageName)
-
                         Spacer(Modifier.width(12.dp))
 
                         Column(
@@ -492,7 +527,6 @@ fun AddGameScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold
                             )
-
                             Text(
                                 app.packageName,
                                 color = Muted,
@@ -530,20 +564,13 @@ fun AccountScreen() {
                 color = Green,
                 fontWeight = FontWeight.Bold
             )
-
             Text("Status: Gratis", color = Color.White)
 
             Spacer(Modifier.height(12.dp))
 
             Text("Informasi Perangkat", color = Green)
-
             Text("Model: ${Build.MODEL}", color = Muted)
-
-            Text(
-                "Android: ${Build.VERSION.RELEASE}",
-                color = Muted
-            )
-
+            Text("Android: ${Build.VERSION.RELEASE}", color = Muted)
             Text(
                 "ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "-"}",
                 color = Muted
@@ -578,10 +605,8 @@ fun SettingsScreen(
                     color = Green,
                     fontWeight = FontWeight.Bold
                 )
-
                 Text("Shizuku", color = Color.White)
                 Text("Wireless Debugging", color = Color.White)
-
                 Text(
                     "Status aktivasi belum terhubung.",
                     color = Muted
@@ -608,29 +633,20 @@ fun SettingsScreen(
             }
 
             PanelCard {
-                Text(
-                    "Pengaturan Input",
-                    color = Green
-                )
+                Text("Pengaturan Input", color = Green)
 
                 listOf(
                     "Kompatibilitas",
                     "Virtual"
                 ).forEach { mode ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
                             selected = inputMode == mode,
                             onClick = {
                                 onInputModeChange(mode)
                             }
                         )
-
-                        Text(
-                            mode,
-                            color = Color.White
-                        )
+                        Text(mode, color = Color.White)
                     }
                 }
 
@@ -644,9 +660,7 @@ fun SettingsScreen(
             PanelCard {
                 Text("Bahasa", color = Color.White)
                 Text("Indonesia", color = Muted)
-
                 Spacer(Modifier.height(8.dp))
-
                 Text("Dukung Kami", color = Color.White)
             }
         }
